@@ -34,7 +34,6 @@ def eval_pair_skimage(ref_path, out_path, resize_size=(256, 256)):
     s_val, _ = structural_similarity(
         img_out, img_ref,
         full=True,
-        multichannel=True,
         channel_axis=-1
     )
 

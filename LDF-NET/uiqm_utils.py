@@ -56,7 +56,9 @@ def sobel(x):
     dx = ndimage.sobel(x, 0)
     dy = ndimage.sobel(x, 1)
     mag = np.hypot(dx, dy)
-    mag *= 255.0 / np.max(mag)
+    max_mag = np.max(mag)
+    if max_mag > 0:  # 纯色图像梯度全为 0，避免除零产生 NaN
+        mag *= 255.0 / max_mag
     return mag
 
 

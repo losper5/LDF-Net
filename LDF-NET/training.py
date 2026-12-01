@@ -8,11 +8,19 @@ from torchvision import transforms
 from dataclasses import dataclass
 from tqdm.autonotebook import tqdm, trange
 
-import wandb
+try:
+    import wandb
+except ImportError:  # wandb 为可选依赖，没装时只在终端打印日志
+    wandb = None
 from dataloader import UWNetDataSet
 from metrics_calculation import calculate_metrics_ssim_psnr, calculate_UIQM
 from model import UWnet
 from combined_loss import combinedloss
+
+def log_metrics(config, metrics):
+    if getattr(config, 'use_wandb', False):
+        wandb.log(metrics, commit=True)
+
 
 @dataclass
 class Trainer:
@@ -50,11 +58,11 @@ class Trainer:
                 vgg_loss   += vgg_l.item()
 
             # 记录训练损失
-            wandb.log({
+            log_metrics(config, {
                 "[Train] Total Loss": total_loss / len(train_loader),
                 "[Train] Primary Loss": mse_loss / len(train_loader),
                 "[Train] VGG Loss": vgg_loss / len(train_loader),
-            }, commit=True)
+            })
 
             eval_end = config.eval_end or config.num_epochs
             if (config.test
@@ -68,12 +76,14 @@ class Trainer:
                 # 切回 train 模式
                 self.model.train()
                 # 记录一次验证指标
-                wandb.log({
+                log_metrics(config, {
                     "[Test] Epoch": epoch + 1,
                     "[Test] UIQM": np.mean(UIQM),
                     "[Test] SSIM": np.mean(SSIM),
                     "[Test] PSNR": np.mean(PSNR),
-                }, commit=True)
+                })
+                print(f"[Test] epoch {epoch + 1}: UIQM {np.mean(UIQM):.4f}, "
+                      f"SSIM {np.mean(SSIM):.4f}, PSNR {np.mean(PSNR):.4f}")
 
             # 3) 打印进度
             if epoch % config.print_freq == 0:
@@ -108,11 +118,13 @@ class Trainer:
             os.makedirs(out_dir, exist_ok=True)
 
         # 推理并保存图像
-        for img, _, name in test_loader:
+        for img, _, names in test_loader:
             img = img.to(config.device)
             gen = model(img)
-            save_path = os.path.join(out_dir, name[0])
-            torchvision.utils.save_image(gen, save_path)
+            # 逐张保存，batch_size > 1 时不会只存第一张的文件名
+            for k in range(gen.shape[0]):
+                save_path = os.path.join(out_dir, names[k])
+                torchvision.utils.save_image(gen[k], save_path)
 
         # 计算指标
         ssim_vals, psnr_vals = calculate_metrics_ssim_psnr(
@@ -127,8 +139,6 @@ class Trainer:
         return uiqm_vals, ssim_vals, psnr_vals
 
 def setup(config):
-    # 设备
-    config.device = "cuda" if torch.cuda.is_available() else "cpu"
     # 模型
     model = UWnet(num_layers=config.num_layers, base_ch=64).to(config.device)
     # 数据
@@ -144,7 +154,7 @@ def setup(config):
     train_dl = torch.utils.data.DataLoader(
         train_ds,
         batch_size=config.train_batch_size,
-        shuffle=False
+        shuffle=True
     )
     # 损失与优化器
     loss = combinedloss(config)
@@ -168,9 +178,17 @@ def setup(config):
     return train_dl, None, model, trainer
 
 def training(config):
-    wandb.init(project="underwater_image_enhancement_UWNet")
-    wandb.config.update(config, allow_val_change=True)
-    config = wandb.config
+    # 设备（在 wandb.config 锁定之前设置好）
+    config.device = "cuda" if torch.cuda.is_available() else "cpu"
+    print(f"Using device: {config.device}")
+
+    if config.use_wandb and wandb is None:
+        print("[Warning] 未安装 wandb，已关闭 wandb 日志（pip install wandb 后可开启）")
+        config.use_wandb = False
+    if config.use_wandb:
+        wandb.init(project="underwater_image_enhancement_UWNet")
+        wandb.config.update(vars(config), allow_val_change=True)
+        config = wandb.config
 
     train_dl, test_dl, model, trainer = setup(config)
     trainer.train(train_dl, config, test_dl)
@@ -183,6 +201,8 @@ if __name__ == "__main__":
     parser.add_argument('--test_images_path',     type=str,   default="./data/EUVP/")
     parser.add_argument('--GTr_test_images_path', type=str,   default="./data/GTr/")
     parser.add_argument('--test',                 action='store_true', default=True)
+    parser.add_argument('--no_test', dest='test', action='store_false', help='训练时不做验证')
+    parser.add_argument('--no_wandb', dest='use_wandb', action='store_false', help='不使用 wandb 记录日志')
     parser.add_argument('--lr',                   type=float, default=0.0002)
     parser.add_argument('--eval_freq',    type=int,   default=10,help='每隔多少个 epoch 在 test_loader 上 eval 一次')
     parser.add_argument('--eval_start',   type=int,   default=230)
@@ -195,10 +215,14 @@ if __name__ == "__main__":
     parser.add_argument('--print_freq',           type=int,   default=1)
     parser.add_argument('--snapshot_freq',        type=int,   default=10)
     parser.add_argument('--snapshots_folder',     type=str,   default="./Ablation/")
-    parser.add_argument('--output_images_path',   type=str,   default="./data/")
+    # 注意：验证时会清空该目录中的文件，不能指向数据集所在目录
+    parser.add_argument('--output_images_path',   type=str,   default="./data/output/")
     parser.add_argument('--num_layers',           type=int,   default=3)
 
     config = parser.parse_args()
+    for p in (config.input_images_path, config.label_images_path, config.test_images_path):
+        if os.path.abspath(config.output_images_path) == os.path.abspath(p):
+            parser.error("--output_images_path 不能和数据集目录相同（验证时会清空该目录）")
     os.makedirs(config.snapshots_folder,   exist_ok=True)
     os.makedirs(config.output_images_path, exist_ok=True)
 

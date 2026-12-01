@@ -5,19 +5,22 @@ import torch
 
 from model import UWnet
 from ptflops import get_model_complexity_info
-from flopth import flopth
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
 model = UWnet(num_layers = 3).to(device)
 
 flops, params = get_model_complexity_info(model, (3,256,256), as_strings=True, print_per_layer_stat=True)
-print('Densenet: {:<30}  {:<8}'.format('Computational complexity: ', flops))
-print('Densenet: {:<30}  {:<8}'.format('Number of parameters: ', params))
+print('LDF-Net: {:<30}  {:<8}'.format('Computational complexity: ', flops))
+print('LDF-Net: {:<30}  {:<8}'.format('Number of parameters: ', params))
 pytorch_total_params = sum(p.numel() for p in model.parameters())
 trainable_pytorch_total_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 print('Total - ', pytorch_total_params)
 print('Trainable - ',trainable_pytorch_total_params)
 
-from pytorch_model_summary import summary
-print(summary(UWnet(num_layers = 3), torch.zeros((64,3,3,3)), show_input=False, show_hierarchical=False))
+try:
+    from pytorch_model_summary import summary
+    # 输入形状为 [B, 3, H, W]；原来的 (64,3,3,3) 空间尺寸太小，池化/上采样后尺寸对不上会报错
+    print(summary(UWnet(num_layers = 3), torch.zeros((1,3,256,256)), show_input=False, show_hierarchical=False))
+except ImportError:
+    print('pytorch_model_summary 未安装，跳过逐层摘要')

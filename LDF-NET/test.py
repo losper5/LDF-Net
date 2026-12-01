@@ -14,11 +14,24 @@ from metrics_calculation import calculate_metrics_ssim_psnr, calculate_UIQM
 @torch.no_grad()
 def test(config, test_loader, model):
     model.eval()
-    for img, _, name in tqdm(test_loader, desc="Testing"):
+    for img, _, names in tqdm(test_loader, desc="Testing"):
         img = img.to(config.device)
         output = model(img)
-        out_path = os.path.join(config.output_images_path, name[0])
-        torchvision.utils.save_image(output, out_path)
+        # 逐张保存，batch_size > 1 时每张图都能按原文件名输出
+        for k in range(output.shape[0]):
+            out_path = os.path.join(config.output_images_path, names[k])
+            torchvision.utils.save_image(output[k], out_path)
+
+
+def load_checkpoint(path, device):
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"找不到 checkpoint: {path}（请用 --snapshot_path 指定）")
+    try:
+        # PyTorch >= 2.6 默认 weights_only=True；训练保存的 state_dict 可以直接这样加载
+        return torch.load(path, map_location=device)
+    except Exception:
+        # 若保存的是整个模型对象，需要 weights_only=False（仅加载自己信任的文件）
+        return torch.load(path, map_location=device, weights_only=False)
 
 def setup(config):
     # 设备
@@ -26,16 +39,17 @@ def setup(config):
     # 模型初始化
     model = UWnet(num_layers=config.num_layers).to(config.device)
     # 加载 checkpoint
-    ckpt = torch.load(config.snapshot_path, map_location=config.device)
+    ckpt = load_checkpoint(config.snapshot_path, config.device)
     if isinstance(ckpt, dict):
         # 如果是 dict，可能包含 state_dict 或直接就是 state_dict
         if 'model_state_dict' in ckpt:
             model.load_state_dict(ckpt['model_state_dict'])
         else:
             model.load_state_dict(ckpt)
+        model.eval()
     elif isinstance(ckpt, UWnet):
         # 如果直接保存了模型实例，替换掉初始化的 model
-        model = ckpt.to(config.device)
+        model = ckpt.to(config.device).eval()
     else:
         raise TypeError(f"Unrecognized checkpoint format: {type(ckpt)}")
 
@@ -79,7 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         '--snapshot_path', type=str,
-        default='./Ablation/deep_mfm/model_epoch_240.ckpt',
+        default='./Ablation/model_epoch_240.ckpt',
         help='path to checkpoint (.ckpt) file'
     )
     parser.add_argument(
@@ -87,7 +101,7 @@ if __name__ == "__main__":
         help='path of input images for testing'
     )
     parser.add_argument(
-        '--output_images_path', type=str, default='./data/deep_mfm/epoch240',
+        '--output_images_path', type=str, default='./data/output/epoch240',
         help='directory to save generated images'
     )
     parser.add_argument(

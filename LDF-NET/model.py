@@ -1,7 +1,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from einops.einops import rearrange
 
 # ——— MFM 融合模块 ——— #
 class MFM(nn.Module):
@@ -165,18 +164,24 @@ class UWnet(nn.Module):
         # 输出
         self.output    = nn.Conv2d(base_ch, 3, 3, padding=1, bias=False)
 
+    def _up_to(self, x, ref):
+        # 上采样回 ref 的尺寸；奇数宽高时 MaxPool 会丢一行/列，固定 2 倍上采样会导致 cat 尺寸不匹配
+        if x.shape[-2] * 2 == ref.shape[-2] and x.shape[-1] * 2 == ref.shape[-1]:
+            return self.up(x)
+        return F.interpolate(x, size=ref.shape[-2:], mode='bilinear', align_corners=False)
+
     def forward(self, x_lab):
         L  = x_lab[:, :1, ...]   
         AB = x_lab[:, 1:, ...]  
 
         # ——— 浅层特征提取 ———
         f_l   = self.relu(self.input_l(L))
-        p_l   = self.pool(f_l); u_l = self.up(p_l)
+        p_l   = self.pool(f_l); u_l = self._up_to(p_l, f_l)
         cat_l = torch.cat([u_l, f_l], dim=1)
         sl    = self.relu(self.reduce(cat_l))       
 
         f_ab   = self.relu(self.input_ab(AB))
-        p_ab   = self.pool(f_ab); u_ab = self.up(p_ab)
+        p_ab   = self.pool(f_ab); u_ab = self._up_to(p_ab, f_ab)
         cat_ab = torch.cat([u_ab, f_ab], dim=1)
         sa     = self.relu(self.reduce(cat_ab))        
 

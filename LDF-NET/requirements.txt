@@ -1,0 +1,16 @@
+torch>=1.13
+torchvision>=0.14
+numpy
+scipy
+opencv-python
+scikit-image>=0.19
+Pillow
+tqdm
+# 可选：训练日志
+wandb
+# 可选：compute_params.py
+ptflops
+pytorch-model-summary
+# 可选：compare.py
+brisque
+libsvm-official
