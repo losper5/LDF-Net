@@ -140,7 +140,8 @@ class Trainer:
 
 def setup(config):
     # 模型
-    model = UWnet(num_layers=config.num_layers, base_ch=64).to(config.device)
+    model = UWnet(num_layers=config.num_layers, base_ch=64,
+                  lab_input=config.lab_input).to(config.device)
     # 数据
     tf = transforms.Compose([
         # transforms.Resize((config.resize, config.resize)),
@@ -218,6 +219,8 @@ if __name__ == "__main__":
     # 注意：验证时会清空该目录中的文件，不能指向数据集所在目录
     parser.add_argument('--output_images_path',   type=str,   default="./data/output/")
     parser.add_argument('--num_layers',           type=int,   default=3)
+    parser.add_argument('--no_lab', dest='lab_input', action='store_false',
+                        help='不做 RGB->Lab 转换，直接用 RGB 输入（旧版行为）')
 
     config = parser.parse_args()
     for p in (config.input_images_path, config.label_images_path, config.test_images_path):

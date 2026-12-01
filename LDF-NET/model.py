@@ -2,6 +2,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from color import rgb_to_lab
+
 # ——— MFM 融合模块 ——— #
 class MFM(nn.Module):
     def __init__(self, dim, height=2, reduction=8):
@@ -134,8 +136,11 @@ class CBAM(nn.Module):
         return self.sg(self.cg(x))
 
 class UWnet(nn.Module):
-    def __init__(self, num_layers=3, base_ch=64):
+    def __init__(self, num_layers=3, base_ch=64, lab_input=True):
         super().__init__()
+        # lab_input=True: 输入 RGB 图像在网络内部转换到 CIELAB，L 分支处理亮度，AB 分支处理颜色
+        # lab_input=False: 直接把 RGB 当作输入（兼容修改前用 RGB 训练出来的旧权重）
+        self.lab_input = lab_input
         # 双路输入
         self.input_l   = nn.Conv2d(1,  base_ch, 3, padding=1, bias=False)
         self.input_ab  = nn.Conv2d(2,  base_ch, 3, padding=1, bias=False)
@@ -170,9 +175,12 @@ class UWnet(nn.Module):
             return self.up(x)
         return F.interpolate(x, size=ref.shape[-2:], mode='bilinear', align_corners=False)
 
-    def forward(self, x_lab):
-        L  = x_lab[:, :1, ...]   
-        AB = x_lab[:, 1:, ...]  
+    def forward(self, x):
+        # 输入为 RGB [B,3,H,W]，范围 [0,1]；输出为 RGB
+        # getattr: 兼容直接 pickle 保存的旧模型对象（没有 lab_input 属性，当时是 RGB 输入）
+        x_lab = rgb_to_lab(x) if getattr(self, 'lab_input', False) else x
+        L  = x_lab[:, :1, ...]   # 亮度 L
+        AB = x_lab[:, 1:, ...]   # 色度 a, b
 
         # ——— 浅层特征提取 ———
         f_l   = self.relu(self.input_l(L))

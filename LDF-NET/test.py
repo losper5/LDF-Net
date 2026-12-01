@@ -37,7 +37,7 @@ def setup(config):
     # 设备
     config.device = "cuda" if torch.cuda.is_available() else "cpu"
     # 模型初始化
-    model = UWnet(num_layers=config.num_layers).to(config.device)
+    model = UWnet(num_layers=config.num_layers, lab_input=config.lab_input).to(config.device)
     # 加载 checkpoint
     ckpt = load_checkpoint(config.snapshot_path, config.device)
     if isinstance(ckpt, dict):
@@ -123,6 +123,10 @@ if __name__ == "__main__":
     parser.add_argument(
         '--num_layers', type=int, default=3,
         help='number of ConvBlock layers in UWnet'
+    )
+    parser.add_argument(
+        '--no_lab', dest='lab_input', action='store_false',
+        help='不做 RGB->Lab 转换（加载修改前用 RGB 输入训练的旧权重时使用）'
     )
     config = parser.parse_args()
     print("-------------------testing---------------------")

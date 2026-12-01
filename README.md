@@ -30,3 +30,5 @@ python test.py --snapshot_path ./Ablation/model_epoch_240.ckpt \
 ```
 
 注意：`--output_images_path` 在训练验证时会被清空，不要指向数据集目录。
+
+模型输入为 RGB 图像，网络内部先转换到 CIELAB（L 分支处理亮度，AB 分支处理颜色），输出为 RGB。若要加载此前用 RGB 直接输入训练的旧权重，在 `training.py` / `test.py` 中加 `--no_lab`。
